@@ -1,0 +1,62 @@
+pipeline:
+  id: pipeline_yendisgomes_lab_mcp_tools_go_build_507e
+  name: pipeline_yendisgomes_lab_mcp_tools_go_build_507e
+  stages:
+    - name: Build and Test
+      id: build_and_test
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      clone:
+        enabled: true
+      cache:
+        enabled: true
+      steps:
+        - name: Build
+          id: build
+          run:
+            shell: bash
+            script: |-
+              sudo rm -rf /usr/local/go
+              curl -fsSL https://go.dev/dl/go1.27.2.linux-amd64.tar.gz | sudo tar -C /usr/local -xz
+              export PATH="/usr/local/go/bin:$PATH"
+              export GOPATH=/harness/.cache/go
+              export GOMODCACHE=/harness/.cache/go/pkg/mod
+              export GOCACHE=/harness/.cache/go-build
+              go version
+              VERSION=dev
+              go build -trimpath -ldflags "-X main.version=${VERSION}" -o bin/mcp-frete .
+        - name: Test
+          id: test
+          run:
+            shell: bash
+            script: |-
+              export PATH="/usr/local/go/bin:$PATH"
+              export GOPATH=/harness/.cache/go
+              export GOMODCACHE=/harness/.cache/go/pkg/mod
+              export GOCACHE=/harness/.cache/go-build
+              export CI=true
+              mkdir -p .harness/reports .harness/coverage
+              go install github.com/jstemmer/go-junit-report/v2@v2.1.0
+              set +e
+              go test -race -cover -coverprofile=.harness/coverage/coverage.out ./... 2>&1 | tee .harness/reports/go-test.log
+              test_status=${PIPESTATUS[0]}
+              "$(go env GOPATH)/bin/go-junit-report" -set-exit-code < .harness/reports/go-test.log > .harness/reports/junit.xml
+              report_status=$?
+              set -e
+              if [ "$test_status" -ne 0 ]; then exit "$test_status"; fi
+              exit "$report_status"
+            report:
+              type: junit
+              paths:
+                - .harness/reports/junit.xml
+        - name: Upload Coverage
+          id: upload_coverage
+          run:
+            shell: bash
+            script: |-
+              test -s ".harness/coverage/coverage.out"
+              hcli cov upload --file=".harness/coverage/coverage.out"
+  tags:
+    onboarding: "true"
